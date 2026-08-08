@@ -299,16 +299,28 @@ class FirebaseService {
           }
         } else {
           if (type == 'tv') {
+            int avgRuntime = 0;
             final avgRuntimeList = data['episode_run_time'] as List?;
-            final avgRuntime =
-                (avgRuntimeList != null && avgRuntimeList.isNotEmpty)
-                ? avgRuntimeList[0] as int
-                : (runtime as int);
-            final numberOfEpisodes = data['number_of_episodes'] ?? 1;
-            itemRuntime = avgRuntime * (numberOfEpisodes as int);
+            if (avgRuntimeList != null && avgRuntimeList.isNotEmpty) {
+              avgRuntime = (avgRuntimeList[0] as num).toInt();
+            } else {
+              final lastEp = data['last_episode_to_air'];
+              if (lastEp is Map<String, dynamic>) {
+                avgRuntime = (lastEp['runtime'] as num?)?.toInt() ?? 0;
+              }
+              if (avgRuntime == 0) {
+                final nextEp = data['next_episode_to_air'];
+                if (nextEp is Map<String, dynamic>) {
+                  avgRuntime = (nextEp['runtime'] as num?)?.toInt() ?? 0;
+                }
+              }
+            }
+            final numberOfEpisodes =
+                (data['number_of_episodes'] as num?)?.toInt() ?? 1;
+            itemRuntime = avgRuntime * numberOfEpisodes;
             showCount++;
           } else if (type == 'episode') {
-            itemRuntime = (runtime as int);
+            itemRuntime = (runtime as num).toInt();
             episodeCount++;
           }
           tvMins += itemRuntime;

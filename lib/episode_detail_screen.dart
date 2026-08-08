@@ -8,12 +8,14 @@ class EpisodeDetailScreen extends StatefulWidget {
   final int tvId;
   final int seasonNumber;
   final int episodeNumber;
+  final int? fallbackRuntime;
 
   const EpisodeDetailScreen({
     super.key,
     required this.tvId,
     required this.seasonNumber,
     required this.episodeNumber,
+    this.fallbackRuntime,
   });
 
   @override
@@ -317,10 +319,18 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                 child: ElevatedButton.icon(
                   onPressed: () async {
                     if (_episodeDetails != null) {
+                      final details = Map<String, dynamic>.from(
+                        _episodeDetails!,
+                      );
+                      final epRuntime =
+                          (details['runtime'] as num?)?.toInt() ?? 0;
+                      if (epRuntime <= 0 && widget.fallbackRuntime != null) {
+                        details['runtime'] = widget.fallbackRuntime;
+                      }
                       await _firebaseService.markAsCompleted(
                         id: _episodeDetails!['id'] ?? 0,
                         type: 'episode',
-                        details: _episodeDetails!,
+                        details: details,
                       );
                       if (context.mounted) {
                         Navigator.pop(context);

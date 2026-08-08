@@ -152,6 +152,25 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
   }
 
+  int _tvFallbackRuntime() {
+    final episodeRunTimes = _movieDetails?['episode_run_time'] as List?;
+    if (episodeRunTimes != null && episodeRunTimes.isNotEmpty) {
+      final first = episodeRunTimes[0];
+      if (first is num && first.toInt() > 0) return first.toInt();
+    }
+    final lastEp = _movieDetails?['last_episode_to_air'];
+    if (lastEp is Map<String, dynamic>) {
+      final r = lastEp['runtime'];
+      if (r is num && r.toInt() > 0) return r.toInt();
+    }
+    final nextEp = _movieDetails?['next_episode_to_air'];
+    if (nextEp is Map<String, dynamic>) {
+      final r = nextEp['runtime'];
+      if (r is num && r.toInt() > 0) return r.toInt();
+    }
+    return 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -902,6 +921,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   tvId: widget.movieId,
                   seasonNumber: _selectedSeason,
                   episodeNumber: ep['episode_number'],
+                  fallbackRuntime: _tvFallbackRuntime(),
                 ),
               ),
             );
