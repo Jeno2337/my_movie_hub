@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -29,6 +30,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   bool _isLoading = true;
   bool _isEpisodesLoading = false;
 
+  final List<Map<String, dynamic>> _platforms = [
+    {'name': 'Theatre', 'icon': Icons.theaters_rounded},
+    {'name': 'Netflix', 'icon': Icons.movie_rounded},
+    {'name': 'Amazon Prime', 'icon': Icons.video_collection_rounded},
+    {'name': 'Disney+ Hotstar', 'icon': Icons.star_rounded},
+    {'name': 'Zee5', 'icon': Icons.play_circle_fill_rounded},
+    {'name': 'SonyLIV', 'icon': Icons.live_tv_rounded},
+    {'name': 'Sun NXT', 'icon': Icons.sunny},
+    {'name': 'JioCinema', 'icon': Icons.movie_filter_rounded},
+    {'name': 'YouTube', 'icon': Icons.play_arrow_rounded},
+    {'name': 'Downloaded', 'icon': Icons.download_done_rounded},
+    {'name': 'Other OTT', 'icon': Icons.more_horiz_rounded},
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -51,15 +66,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         widget.movieId,
       );
 
-      debugPrint('WATCH PROVIDERS API DATA: $providers');
-
       if (mounted) {
         setState(() {
           _movieDetails = details;
           _watchProviders = providers['results']?['IN'];
           _isLoading = false;
         });
-        debugPrint('WATCH PROVIDERS FOR IN: $_watchProviders');
         if (widget.contentType == 'tv') {
           final seasons = details['seasons'] as List?;
           if (seasons != null && seasons.isNotEmpty) {
@@ -152,23 +164,140 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
   }
 
-  int _tvFallbackRuntime() {
-    final episodeRunTimes = _movieDetails?['episode_run_time'] as List?;
-    if (episodeRunTimes != null && episodeRunTimes.isNotEmpty) {
-      final first = episodeRunTimes[0];
-      if (first is num && first.toInt() > 0) return first.toInt();
-    }
-    final lastEp = _movieDetails?['last_episode_to_air'];
-    if (lastEp is Map<String, dynamic>) {
-      final r = lastEp['runtime'];
-      if (r is num && r.toInt() > 0) return r.toInt();
-    }
-    final nextEp = _movieDetails?['next_episode_to_air'];
-    if (nextEp is Map<String, dynamic>) {
-      final r = nextEp['runtime'];
-      if (r is num && r.toInt() > 0) return r.toInt();
-    }
-    return 0;
+  void _showWatchModal({
+    int? targetId,
+    String? targetType,
+    String? targetName,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 20),
+        decoration: const BoxDecoration(
+          color: Color(0xFF161616),
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(30),
+            topRight: Radius.circular(30),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 25),
+            Text(
+              'LOG ${targetName?.toUpperCase() ?? "SESSION"}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'WHERE DID YOU WATCH?',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1,
+              ),
+            ),
+            const SizedBox(height: 20),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.5,
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _platforms.length,
+                separatorBuilder: (context, index) =>
+                    const Divider(color: Colors.white10, height: 1),
+                itemBuilder: (context, index) {
+                  final p = _platforms[index];
+                  return Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withAlpha(10),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(p['icon'], color: Colors.amber, size: 20),
+                      ),
+                      title: Text(
+                        p['name'],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.add_circle_outline_rounded,
+                        color: Colors.white24,
+                        size: 20,
+                      ),
+                      onTap: () async {
+                        Navigator.pop(context);
+                        if (_movieDetails != null) {
+                          final id = targetId ?? widget.movieId;
+                          final type = targetType ?? widget.contentType;
+
+                          await _firebaseService.logWatchSession(
+                            id: id,
+                            type: type,
+                            platform: p['name'],
+                            details: _movieDetails!,
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Logged session on ${p['name']}'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text(
+                  'CANCEL',
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -216,8 +345,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       children: [
                         _buildTitleSection(),
                         const SizedBox(height: 15),
-                        _buildActionButtons(),
-                        const SizedBox(height: 20),
+
+                        if (widget.contentType == 'movie') ...[
+                          _buildActionButtons(
+                            id: widget.movieId,
+                            type: 'movie',
+                          ),
+                          const SizedBox(height: 25),
+                          _buildWatchHistorySection(id: widget.movieId),
+                          const SizedBox(height: 20),
+                        ],
+
                         _buildGenres(),
                         _buildMetadataRow(),
                         const SizedBox(height: 15),
@@ -235,9 +373,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         const SizedBox(height: 20),
                         _buildCastAndCredits(),
                         const SizedBox(height: 30),
+
                         if (widget.contentType == 'tv') ...[
-                          _buildSeasonPicker(),
-                          const SizedBox(height: 20),
+                          _buildSeasonSection(),
+                          const SizedBox(height: 30),
                           _buildEpisodeList(),
                         ] else ...[
                           _buildDetailedStats(),
@@ -346,202 +485,291 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
-  Widget _buildActionButtons() {
-    return StreamBuilder<bool>(
-      stream: _firebaseService.isCompleted(widget.movieId),
-      builder: (context, completedSnapshot) {
-        final isCompleted = completedSnapshot.data ?? false;
+  Widget _buildActionButtons({
+    required int id,
+    required String type,
+    String? name,
+  }) {
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _firebaseService.getWatchHistory(id),
+      builder: (context, snapshot) {
+        final hasWatched = snapshot.hasData && snapshot.data!.exists;
 
-        if (isCompleted) {
-          return Container(
-            width: double.infinity,
-            height: 45,
-            decoration: BoxDecoration(
-              color: Colors.green.withAlpha(40),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.greenAccent.withAlpha(100)),
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+        return Column(
+          children: [
+            Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.greenAccent, size: 24),
-                SizedBox(width: 10),
-                Text(
-                  'COMPLETED',
-                  style: TextStyle(
-                    color: Colors.greenAccent,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _showWatchModal(
+                        targetId: id,
+                        targetType: type,
+                        targetName: name,
+                      ),
+                      icon: Icon(
+                        hasWatched
+                            ? Icons.replay_rounded
+                            : Icons.remove_red_eye_rounded,
+                        color: Colors.black,
+                        size: 22,
+                      ),
+                      label: Text(
+                        hasWatched ? 'REWATCH' : 'WATCH',
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      onPressed: _loadTrailer,
+                      icon: const Icon(
+                        Icons.video_library,
+                        color: Colors.black,
+                        size: 20,
+                      ),
+                      label: const Text(
+                        'TRAILER',
+                        style: TextStyle(
+                          color: Colors.black,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
-          );
-        }
-
-        return StreamBuilder<bool>(
-          stream: _firebaseService.isWatching(widget.movieId),
-          builder: (context, snapshot) {
-            final isWatching = snapshot.data ?? false;
-
-            if (isWatching) {
-              return SizedBox(
-                width: double.infinity,
-                height: 45,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    if (_movieDetails != null) {
-                      await _firebaseService.markAsCompleted(
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: StreamBuilder<bool>(
+                stream: _firebaseService.isWatchlisted(widget.movieId),
+                builder: (context, wlSnapshot) {
+                  final inWatchlist = wlSnapshot.data ?? false;
+                  return ElevatedButton.icon(
+                    onPressed: () {
+                      _firebaseService.toggleWatchlist(
                         id: widget.movieId,
                         type: widget.contentType,
-                        details: _movieDetails!,
-                      );
-                      if (context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    }
-                  },
-                  icon: const Icon(
-                    Icons.check_circle,
-                    color: Colors.black,
-                    size: 24,
-                  ),
-                  label: const Text(
-                    'Completed',
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.greenAccent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            return Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 45,
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            if (_movieDetails != null) {
-                              await _firebaseService.addToWatching(
-                                id: widget.movieId,
-                                type: widget.contentType,
-                                details: _movieDetails!,
-                              );
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.play_arrow,
-                            color: Colors.black,
-                            size: 28,
-                          ),
-                          label: const Text(
-                            'Play',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 45,
-                        child: ElevatedButton.icon(
-                          onPressed: _loadTrailer,
-                          icon: const Icon(
-                            Icons.video_library,
-                            color: Colors.black,
-                            size: 24,
-                          ),
-                          label: const Text(
-                            'Trailer',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.amber,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 45,
-                  child: StreamBuilder<bool>(
-                    stream: _firebaseService.isWatchlisted(widget.movieId),
-                    builder: (context, snapshot) {
-                      final inWatchlist = snapshot.data ?? false;
-                      return ElevatedButton.icon(
-                        onPressed: () {
-                          _firebaseService.toggleWatchlist(
-                            id: widget.movieId,
-                            type: widget.contentType,
-                            details: _movieDetails ?? {},
-                          );
-                        },
-                        icon: Icon(
-                          inWatchlist ? Icons.check : Icons.add,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                        label: Text(
-                          inWatchlist
-                              ? 'Added to Bucket List'
-                              : 'My Bucket List',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: inWatchlist
-                              ? Colors.white.withAlpha(60)
-                              : Colors.white.withAlpha(30),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
+                        details: _movieDetails ?? {},
                       );
                     },
-                  ),
-                ),
-              ],
-            );
-          },
+                    icon: Icon(
+                      inWatchlist ? Icons.check : Icons.add,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                    label: Text(
+                      inWatchlist ? 'IN BUCKET LIST' : 'MY BUCKET LIST',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: inWatchlist
+                          ? Colors.white.withAlpha(60)
+                          : Colors.white.withAlpha(30),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildWatchHistorySection({required int id}) {
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _firebaseService.getWatchHistory(id),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || !snapshot.data!.exists)
+          return const SizedBox.shrink();
+
+        final data = snapshot.data!.data() as Map<String, dynamic>;
+        final List sessions = data['sessions'] ?? [];
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.amber.withAlpha(10),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: Colors.amber.withAlpha(20)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.history_toggle_off_rounded,
+                    color: Colors.amber,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'WATCHED ${sessions.length} ${sessions.length == 1 ? 'TIME' : 'TIMES'}',
+                    style: const TextStyle(
+                      color: Colors.amber,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 15),
+              SizedBox(
+                height: 35,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: sessions.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final session = sessions[index];
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Center(
+                        child: Text(
+                          session['platform'],
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSeasonSection() {
+    final seasonsList = _movieDetails!['seasons'] as List?;
+    if (seasonsList == null || seasonsList.isEmpty)
+      return const SizedBox.shrink();
+    final seasons = seasonsList.where((s) => s['season_number'] != 0).toList();
+    if (seasons.isEmpty) return const SizedBox.shrink();
+
+    final seasonId = widget.movieId * 1000 + _selectedSeason;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(color: Colors.white12, thickness: 1),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const Text(
+              'SEASONS',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(15),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white.withAlpha(20)),
+              ),
+              child: DropdownButton<int>(
+                value: _selectedSeason,
+                dropdownColor: const Color(0xFF1E1E1E),
+                underline: const SizedBox(),
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.amber,
+                ),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 13,
+                ),
+                onChanged: (val) {
+                  if (val != null) _fetchSeasonDetails(val);
+                },
+                items: seasons.map<DropdownMenuItem<int>>((s) {
+                  final sNum = s['season_number'];
+                  return DropdownMenuItem<int>(
+                    value: sNum,
+                    child: Text('SEASON $sNum'),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 25),
+
+        _buildActionButtons(
+          id: seasonId,
+          type: 'season',
+          name: 'SEASON $_selectedSeason',
+        ),
+        const SizedBox(height: 20),
+        _buildWatchHistorySection(id: seasonId),
+
+        const SizedBox(height: 30),
+        const Text(
+          'EPISODES',
+          style: TextStyle(
+            color: Colors.white38,
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.5,
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
     );
   }
 
@@ -765,7 +993,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 50, // Adjusted height to accommodate 35h image + padding
+            height: 50,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: providers.length,
@@ -785,8 +1013,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     }
                   },
                   child: Container(
-                    width: 150, // Updated width to 150w
-                    height: 60, // Updated height to 35h
+                    width: 150,
+                    height: 35,
                     decoration: BoxDecoration(
                       color: Colors.white.withAlpha(10),
                       borderRadius: BorderRadius.circular(8),
@@ -801,7 +1029,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           children: [
                             Image.network(
                               'https://image.tmdb.org/t/p/w154${p['logo_path']}',
-                              fit: BoxFit.contain,
+                              fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) =>
                                   const Icon(Icons.tv, color: Colors.white24),
                             ),
@@ -828,63 +1056,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSeasonPicker() {
-    final seasonsList = _movieDetails!['seasons'] as List?;
-    if (seasonsList == null || seasonsList.isEmpty)
-      return const SizedBox.shrink();
-    final seasons = seasonsList.where((s) => s['season_number'] != 0).toList();
-    if (seasons.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(color: Colors.white12, thickness: 1),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            const Text(
-              'Episodes',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: Colors.white10,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: DropdownButton<int>(
-                value: _selectedSeason,
-                dropdownColor: const Color(0xFF1E1E1E),
-                underline: const SizedBox(),
-                icon: const Icon(
-                  Icons.keyboard_arrow_down,
-                  color: Colors.white70,
-                ),
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.bold,
-                ),
-                onChanged: (val) {
-                  if (val != null) _fetchSeasonDetails(val);
-                },
-                items: seasons.map<DropdownMenuItem<int>>((s) {
-                  return DropdownMenuItem<int>(
-                    value: s['season_number'],
-                    child: Text('Season ${s['season_number']}'),
-                  );
-                }).toList(),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -921,7 +1092,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   tvId: widget.movieId,
                   seasonNumber: _selectedSeason,
                   episodeNumber: ep['episode_number'],
-                  fallbackRuntime: _tvFallbackRuntime(),
                 ),
               ),
             );
@@ -1060,4 +1230,26 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       ],
     );
   }
+}
+
+class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
+  _SliverAppBarDelegate(this.widget);
+  final Widget widget;
+  @override
+  double get minExtent => 75;
+  @override
+  double get maxExtent => 75;
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => Container(
+    color: Colors.black,
+    height: 75,
+    alignment: Alignment.center,
+    child: widget,
+  );
+  @override
+  bool shouldRebuild(_SliverAppBarDelegate oldDelegate) => true;
 }

@@ -50,6 +50,26 @@ class ApiService {
     return _getWithRetry(url);
   }
 
+  Future<Map<String, dynamic>> fetchUpcoming(String type, int page) async {
+    final now = DateTime.now();
+    final formattedDate =
+        "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+
+    // For TV, use first_air_date.gte instead of primary_release_date.gte
+    final dateParam = type == 'movie'
+        ? 'primary_release_date.gte'
+        : 'first_air_date.gte';
+    final sortParam = type == 'movie'
+        ? 'primary_release_date.asc'
+        : 'first_air_date.asc';
+
+    final url = Uri.parse(
+      '$_baseUrl/discover/$type?api_key=$_apiKey&page=$page&$dateParam=$formattedDate&sort_by=$sortParam',
+    );
+    print('API REQUEST [fetchUpcoming ($type)]: $url');
+    return _getWithRetry(url);
+  }
+
   Future<Map<String, dynamic>> fetchTrending(
     String type,
     int page, {

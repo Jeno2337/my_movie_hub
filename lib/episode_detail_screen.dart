@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -30,6 +31,20 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
   List<dynamic> _images = [];
   bool _isLoading = true;
 
+  final List<Map<String, dynamic>> _platforms = [
+    {'name': 'Theatre', 'icon': Icons.theaters_rounded},
+    {'name': 'Netflix', 'icon': Icons.movie_rounded},
+    {'name': 'Amazon Prime', 'icon': Icons.video_collection_rounded},
+    {'name': 'Disney+ Hotstar', 'icon': Icons.star_rounded},
+    {'name': 'Zee5', 'icon': Icons.play_circle_fill_rounded},
+    {'name': 'SonyLIV', 'icon': Icons.live_tv_rounded},
+    {'name': 'Sun NXT', 'icon': Icons.sunny},
+    {'name': 'JioCinema', 'icon': Icons.movie_filter_rounded},
+    {'name': 'YouTube', 'icon': Icons.play_arrow_rounded},
+    {'name': 'Downloaded', 'icon': Icons.download_done_rounded},
+    {'name': 'Other OTT', 'icon': Icons.more_horiz_rounded},
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -58,8 +73,6 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
         widget.tvId,
       );
 
-      debugPrint('WATCH PROVIDERS API DATA (EPISODE/TV): $providers');
-
       if (mounted) {
         setState(() {
           _episodeDetails = details;
@@ -67,7 +80,6 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           _watchProviders = providers['results']?['IN'];
           _isLoading = false;
         });
-        debugPrint('WATCH PROVIDERS FOR IN (EPISODE/TV): $_watchProviders');
       }
     } catch (e) {
       if (mounted) {
@@ -120,6 +132,129 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
     }
   }
 
+  void _showWatchModal() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 20),
+        decoration: const BoxDecoration(
+          color: Color(0xFF161616),
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(30),
+            topRight: Radius.circular(30),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'WHERE DID YOU WATCH?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 20),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.5,
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _platforms.length,
+                separatorBuilder: (context, index) =>
+                    const Divider(color: Colors.white10, height: 1),
+                itemBuilder: (context, index) {
+                  final p = _platforms[index];
+                  return Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withAlpha(10),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(p['icon'], color: Colors.amber, size: 20),
+                      ),
+                      title: Text(
+                        p['name'],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.add_circle_outline_rounded,
+                        color: Colors.white24,
+                        size: 20,
+                      ),
+                      onTap: () async {
+                        Navigator.pop(context);
+                        if (_episodeDetails != null) {
+                          final episodeId =
+                              widget.tvId * 100000 +
+                              widget.seasonNumber * 1000 +
+                              widget.episodeNumber;
+                          await _firebaseService.logWatchSession(
+                            id: episodeId,
+                            type: 'episode',
+                            platform: p['name'],
+                            details: _episodeDetails!,
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Logged session on ${p['name']}'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text(
+                  'CANCEL',
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -166,6 +301,8 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                         _buildTitleSection(),
                         const SizedBox(height: 15),
                         _buildActionButtons(),
+                        const SizedBox(height: 25),
+                        _buildWatchHistorySection(),
                         const SizedBox(height: 20),
                         _buildMetadataRow(),
                         const SizedBox(height: 15),
@@ -202,39 +339,11 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
         child: CircleAvatar(
           backgroundColor: Colors.black54,
           child: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white, size: 18),
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
             onPressed: () => Navigator.pop(context),
           ),
         ),
       ),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 10),
-          child: StreamBuilder<bool>(
-            stream: _firebaseService.isFavorited(_episodeDetails!['id'] ?? 0),
-            builder: (context, snapshot) {
-              final isFav = snapshot.data ?? false;
-              return CircleAvatar(
-                backgroundColor: Colors.black54,
-                child: IconButton(
-                  icon: Icon(
-                    isFav ? Icons.favorite : Icons.favorite_border,
-                    color: isFav ? Colors.red : Colors.white,
-                    size: 18,
-                  ),
-                  onPressed: () async {
-                    _firebaseService.toggleFavorite(
-                      id: _episodeDetails!['id'] ?? 0,
-                      type: 'episode',
-                      details: _episodeDetails ?? {},
-                    );
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      ],
       flexibleSpace: FlexibleSpaceBar(
         background: Stack(
           fit: StackFit.expand,
@@ -243,15 +352,23 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
               Image.network(
                 'https://image.tmdb.org/t/p/original$stillPath',
                 fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    Container(color: Colors.grey[900]),
               )
             else
               Container(color: Colors.grey[900]),
             Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Colors.black],
+                  stops: const [0.0, 0.4, 0.8, 1.0],
+                  colors: [
+                    Colors.black.withAlpha(150),
+                    Colors.transparent,
+                    Colors.black.withAlpha(200),
+                    Colors.black,
+                  ],
                 ),
               ),
             ),
@@ -262,221 +379,185 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
   }
 
   Widget _buildTitleSection() {
-    return Text(
-      "${_episodeDetails!['episode_number']}. ${_episodeDetails!['name']}"
-          .toUpperCase(),
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 24,
-        fontWeight: FontWeight.w900,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'SEASON ${widget.seasonNumber} · EPISODE ${widget.episodeNumber}',
+          style: const TextStyle(
+            color: Colors.amber,
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _episodeDetails!['name']?.toString().toUpperCase() ?? 'UNKNOWN',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 28,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.5,
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildActionButtons() {
-    return StreamBuilder<bool>(
-      stream: _firebaseService.isCompleted(_episodeDetails?['id'] ?? 0),
-      builder: (context, completedSnapshot) {
-        final isCompleted = completedSnapshot.data ?? false;
+    final episodeId =
+        widget.tvId * 100000 +
+        widget.seasonNumber * 1000 +
+        widget.episodeNumber;
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _firebaseService.getWatchHistory(episodeId),
+      builder: (context, snapshot) {
+        final hasWatched = snapshot.hasData && snapshot.data!.exists;
 
-        if (isCompleted) {
-          return Container(
-            width: double.infinity,
-            height: 45,
-            decoration: BoxDecoration(
-              color: Colors.green.withAlpha(40),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.greenAccent.withAlpha(100)),
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.check_circle, color: Colors.greenAccent, size: 24),
-                SizedBox(width: 10),
-                Text(
-                  'COMPLETED',
-                  style: TextStyle(
-                    color: Colors.greenAccent,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return StreamBuilder<bool>(
-          stream: _firebaseService.isWatching(_episodeDetails?['id'] ?? 0),
-          builder: (context, snapshot) {
-            final isWatching = snapshot.data ?? false;
-
-            if (isWatching) {
-              return SizedBox(
-                width: double.infinity,
-                height: 45,
+        return Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 50,
                 child: ElevatedButton.icon(
-                  onPressed: () async {
-                    if (_episodeDetails != null) {
-                      final details = Map<String, dynamic>.from(
-                        _episodeDetails!,
-                      );
-                      final epRuntime =
-                          (details['runtime'] as num?)?.toInt() ?? 0;
-                      if (epRuntime <= 0 && widget.fallbackRuntime != null) {
-                        details['runtime'] = widget.fallbackRuntime;
-                      }
-                      await _firebaseService.markAsCompleted(
-                        id: _episodeDetails!['id'] ?? 0,
-                        type: 'episode',
-                        details: details,
-                      );
-                      if (context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    }
-                  },
-                  icon: const Icon(
-                    Icons.check_circle,
+                  onPressed: _showWatchModal,
+                  icon: Icon(
+                    hasWatched
+                        ? Icons.replay_rounded
+                        : Icons.remove_red_eye_rounded,
                     color: Colors.black,
-                    size: 24,
+                    size: 22,
                   ),
-                  label: const Text(
-                    'Completed',
-                    style: TextStyle(
+                  label: Text(
+                    hasWatched ? 'REWATCH' : 'WATCH',
+                    style: const TextStyle(
                       color: Colors.black,
                       fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1,
                     ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.greenAccent,
+                    backgroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
                 ),
-              );
-            }
-
-            return Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 45,
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            if (_episodeDetails != null) {
-                              await _firebaseService.addToWatching(
-                                id: _episodeDetails!['id'] ?? 0,
-                                type: 'episode',
-                                details: _episodeDetails!,
-                              );
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.play_arrow,
-                            color: Colors.black,
-                            size: 28,
-                          ),
-                          label: const Text(
-                            'Play',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: _loadTrailer,
+                  icon: const Icon(
+                    Icons.video_library,
+                    color: Colors.black,
+                    size: 20,
+                  ),
+                  label: const Text(
+                    'TRAILER',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 45,
-                        child: ElevatedButton.icon(
-                          onPressed: _loadTrailer,
-                          icon: const Icon(
-                            Icons.video_library,
-                            color: Colors.black,
-                            size: 24,
-                          ),
-                          label: const Text(
-                            'Trailer',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.amber,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 45,
-                  child: StreamBuilder<bool>(
-                    stream: _firebaseService.isWatchlisted(
-                      _episodeDetails?['id'] ?? 0,
-                    ),
-                    builder: (context, snapshot) {
-                      final inWatchlist = snapshot.data ?? false;
-                      return ElevatedButton.icon(
-                        onPressed: () {
-                          _firebaseService.toggleWatchlist(
-                            id: _episodeDetails!['id'] ?? 0,
-                            type: 'episode',
-                            details: _episodeDetails ?? {},
-                          );
-                        },
-                        icon: Icon(
-                          inWatchlist ? Icons.check : Icons.add,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                        label: Text(
-                          inWatchlist
-                              ? 'Added to Bucket List'
-                              : 'My Bucket List',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: inWatchlist
-                              ? Colors.white.withAlpha(60)
-                              : Colors.white.withAlpha(30),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      );
-                    },
                   ),
                 ),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildWatchHistorySection() {
+    final episodeId =
+        widget.tvId * 100000 +
+        widget.seasonNumber * 1000 +
+        widget.episodeNumber;
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _firebaseService.getWatchHistory(episodeId),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || !snapshot.data!.exists)
+          return const SizedBox.shrink();
+
+        final data = snapshot.data!.data() as Map<String, dynamic>;
+        final List sessions = data['sessions'] ?? [];
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.amber.withAlpha(10),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: Colors.amber.withAlpha(20)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.history_toggle_off_rounded,
+                    color: Colors.amber,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'WATCHED ${sessions.length} ${sessions.length == 1 ? 'TIME' : 'TIMES'}',
+                    style: const TextStyle(
+                      color: Colors.amber,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 15),
+              SizedBox(
+                height: 35,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: sessions.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final session = sessions[index];
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white.withAlpha(10)),
+                      ),
+                      child: Center(
+                        child: Text(
+                          session['platform'],
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -485,17 +566,10 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
   Widget _buildMetadataRow() {
     final airDate = _episodeDetails!['air_date']?.split('-')[0] ?? 'N/A';
     final vote = _episodeDetails!['vote_average']?.toStringAsFixed(1) ?? '0.0';
+    final runtime = _episodeDetails!['runtime'] ?? widget.fallbackRuntime ?? 0;
+
     return Row(
       children: [
-        Text(
-          'Season ${widget.seasonNumber}',
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(width: 15),
         Text(
           airDate,
           style: const TextStyle(
@@ -505,15 +579,46 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           ),
         ),
         const SizedBox(width: 15),
-        if (_episodeDetails!['runtime'] != null)
-          Text(
-            "${_episodeDetails!['runtime']}m",
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.white10,
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: const Text(
+            '18+',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
             ),
           ),
+        ),
+        const SizedBox(width: 15),
+        Text(
+          '${runtime}m',
+          style: const TextStyle(
+            color: Colors.white54,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(width: 15),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.white54, width: 0.5),
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: const Text(
+            'HD',
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
         const Spacer(),
         const Icon(Icons.star, color: Colors.amber, size: 16),
         const SizedBox(width: 4),
@@ -522,41 +627,6 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           style: const TextStyle(
             color: Colors.white70,
             fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildImageGallery() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'STILLS',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 15),
-        SizedBox(
-          height: 120,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _images.length,
-            separatorBuilder: (context, index) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: Image.network(
-                  'https://image.tmdb.org/t/p/w300${_images[index]['file_path']}',
-                  width: 200,
-                  fit: BoxFit.cover,
-                ),
-              );
-            },
           ),
         ),
       ],
@@ -604,8 +674,6 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           _buildProviderRow('Available on Streaming', flatrate),
         if (rent.isNotEmpty) _buildProviderRow('Rent', rent),
         if (buy.isNotEmpty) _buildProviderRow('Buy', buy),
-        const SizedBox(height: 10),
-        const Divider(color: Colors.white10, height: 1),
       ],
     );
   }
@@ -627,7 +695,7 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 50, // Adjusted height to accommodate 35h image + padding
+            height: 40,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: providers.length,
@@ -647,8 +715,7 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                     }
                   },
                   child: Container(
-                    width: 150, // Updated width to 150w
-                    height: 35, // Updated height to 35h
+                    width: 120,
                     decoration: BoxDecoration(
                       color: Colors.white.withAlpha(10),
                       borderRadius: BorderRadius.circular(8),
@@ -658,28 +725,11 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                       message: p['provider_name'],
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(7),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image.network(
-                              'https://image.tmdb.org/t/p/w154${p['logo_path']}',
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Icon(Icons.tv, color: Colors.white24),
-                            ),
-                            Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.black.withAlpha(80),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Image.network(
+                          'https://image.tmdb.org/t/p/w154${p['logo_path']}',
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Icon(Icons.tv, color: Colors.white24),
                         ),
                       ),
                     ),
@@ -690,6 +740,43 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildImageGallery() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'GALLERY',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.2,
+          ),
+        ),
+        const SizedBox(height: 15),
+        SizedBox(
+          height: 150,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _images.length,
+            separatorBuilder: (context, index) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final img = _images[index];
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  'https://image.tmdb.org/t/p/w500${img['file_path']}',
+                  fit: BoxFit.cover,
+                  width: 250,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

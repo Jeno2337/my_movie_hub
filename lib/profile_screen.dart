@@ -1,5 +1,12 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
+
+import 'api_service.dart';
 import 'firebase_service.dart';
 import 'login_screen.dart';
 
@@ -12,7 +19,10 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final FirebaseService _firebaseService = FirebaseService();
+  final ApiService _apiService = ApiService();
   String _selectedLanguage = 'en';
+  bool _isImporting = false;
+  String _importStatus = '';
 
   final List<Map<String, String>> _languages = [
     {'name': 'English', 'code': 'en'},
@@ -38,6 +48,201 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _loadLanguage() async {
     final lang = await _firebaseService.getLanguage();
     if (mounted) setState(() => _selectedLanguage = lang);
+  }
+
+  Future<void> _importExcel() async {
+    if (_isImporting) return;
+
+    try {
+      // 1. Permission Check
+      if (Platform.isAndroid) {
+        final status = await Permission.storage.request();
+        if (!status.isGranted) {
+          throw 'Storage permission is required to read files.';
+        }
+      }
+
+      setState(() {
+        _isImporting = true;
+        _importStatus = 'Opening file picker...';
+      });
+
+      debugPrint('IMPORT: Starting pickFiles...');
+      // Static method for file_picker 12.0.0+
+      final List<PlatformFile> resultList = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+        allowMultiple: false,
+      );
+
+      if (resultList.isEmpty) {
+        debugPrint('IMPORT: User cancelled picker.');
+        if (mounted) setState(() => _isImporting = false);
+        return;
+      }
+
+      final PlatformFile result = resultList.first;
+
+      if (mounted) {
+        setState(() => _importStatus = 'Reading file content...');
+      }
+
+      // 2. Reliable Byte Loading from Path (Standard for Mobile)
+      Uint8List bytes;
+      if (result.path != null) {
+        final file = File(result.path!);
+        if (await file.exists()) {
+          bytes = await file.readAsBytes();
+        } else {
+          throw 'File not found at path: ${result.path}';
+        }
+      } else {
+        throw 'Could not retrieve file path from device.';
+      }
+
+      if (bytes.isEmpty) {
+        throw 'The selected file is empty.';
+      }
+
+      debugPrint('IMPORT: Bytes loaded: ${bytes.length}');
+
+      if (mounted) {
+        setState(() => _importStatus = 'Decoding spreadsheet...');
+      }
+
+      // 3. Robust Decoding using SpreadsheetDecoder
+      SpreadsheetDecoder? decoder;
+      try {
+        decoder = SpreadsheetDecoder.decodeBytes(bytes, update: false);
+      } catch (e) {
+        debugPrint('IMPORT: SpreadsheetDecoder failed: $e');
+        throw 'Failed to parse Excel file. Ensure it is a standard .xlsx file.';
+      }
+
+      if (decoder.tables.isEmpty) {
+        throw 'No data sheets found in the Excel file.';
+      }
+
+      // 4. Safe Sheet Identification
+      String? activeSheetName;
+      for (var key in decoder.tables.keys) {
+        activeSheetName = key;
+        break;
+      }
+
+      if (activeSheetName == null) throw 'No sheets detected.';
+      final SpreadsheetTable? sheet = decoder.tables[activeSheetName];
+      if (sheet == null)
+        throw 'Could not read data from sheet: $activeSheetName';
+
+      int importedCount = 0;
+      int skippedCount = 0;
+      final totalRowsCount = sheet.rows.length;
+      debugPrint('IMPORT: Sheet "$activeSheetName" has $totalRowsCount rows.');
+
+      // 5. Row Processing
+      for (int i = 1; i < totalRowsCount; i++) {
+        final List<dynamic> row = sheet.rows[i];
+
+        if (row.isEmpty) {
+          skippedCount++;
+          continue;
+        }
+
+        String title = 'Unknown';
+        String typeRaw = 'movie';
+        String idStr = '';
+        String platform = 'Other';
+
+        try {
+          if (row.length > 0 && row[0] != null) {
+            title = row[0].toString().trim();
+          }
+          if (row.length > 1 && row[1] != null) {
+            typeRaw = row[1].toString().toLowerCase();
+          }
+          if (row.length > 2 && row[2] != null) {
+            idStr = row[2].toString().trim();
+          }
+          if (row.length > 3 && row[3] != null) {
+            platform = row[3].toString().trim();
+          }
+        } catch (e) {
+          debugPrint('IMPORT: Row $i Parsing Error: $e');
+          skippedCount++;
+          continue;
+        }
+
+        String type = 'movie';
+        if (typeRaw.contains('series') || typeRaw.contains('tv')) {
+          type = 'tv';
+        }
+
+        if (idStr.isEmpty) {
+          skippedCount++;
+          continue;
+        }
+
+        final id = int.tryParse(idStr);
+        if (id == null) {
+          debugPrint('IMPORT: Row $i has invalid ID: $idStr');
+          skippedCount++;
+          continue;
+        }
+
+        if (mounted) {
+          setState(() {
+            _importStatus = 'Vaulting: $title ($i/${totalRowsCount - 1})';
+          });
+        }
+
+        try {
+          final details = await _apiService.fetchDetails(type, id);
+          await _firebaseService.logWatchSession(
+            id: id,
+            type: type,
+            platform: platform,
+            details: details,
+          );
+          importedCount++;
+        } catch (e) {
+          debugPrint('IMPORT ERROR (Row $i): $e');
+          skippedCount++;
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+          _importStatus = 'Import Success: $importedCount items added';
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Vault Updated! $importedCount added, $skippedCount skipped.',
+            ),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('CRITICAL IMPORT ERROR: $e');
+      if (mounted) {
+        setState(() {
+          _isImporting = false;
+          _importStatus = 'Import Failed: $e';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Import Failed: $e'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -74,6 +279,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           'Email',
                           userData?['email'] ?? 'N/A',
                         ),
+                      ]),
+                      const SizedBox(height: 30),
+                      _buildSectionHeader('DATA MANAGEMENT'),
+                      _buildSettingsCard([
+                        _buildImportTile(),
+                        if (_importStatus.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 15),
+                            child: Text(
+                              _importStatus,
+                              style: TextStyle(
+                                color: _importStatus.contains('Failed')
+                                    ? Colors.redAccent
+                                    : Colors.amber,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
                       ]),
                       const SizedBox(height: 30),
                       _buildSectionHeader('PREFERENCES'),
@@ -224,6 +448,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
               size: 18,
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildImportTile() {
+    return InkWell(
+      onTap: _isImporting ? null : _importExcel,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        child: Row(
+          children: [
+            Icon(
+              _isImporting ? Icons.sync : Icons.file_upload_outlined,
+              color: Colors.amber,
+              size: 24,
+            ),
+            const SizedBox(width: 15),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Import Watch History',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  'Upload .xlsx format file',
+                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                ),
+              ],
+            ),
+            const Spacer(),
+            if (_isImporting)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.amber,
+                ),
+              )
+            else
+              const Icon(Icons.chevron_right_rounded, color: Colors.amber),
+          ],
+        ),
       ),
     );
   }

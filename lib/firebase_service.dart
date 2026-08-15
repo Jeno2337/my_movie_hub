@@ -39,9 +39,6 @@ class FirebaseService {
       } on FirebaseException catch (e) {
         attempt++;
         if (e.code == 'unavailable' && attempt < retries) {
-          print(
-            'FIRESTORE: Service unavailable, retrying in ${attempt * 2}s (Attempt $attempt)...',
-          );
           await Future.delayed(Duration(seconds: attempt * 2));
           continue;
         }
@@ -69,7 +66,6 @@ class FirebaseService {
       final prefs = await SharedPreferences.getInstance();
       final sanitized = _sanitizeData(data);
       await prefs.setString(_userPrefsKey, json.encode(sanitized));
-      print('LOCAL STORAGE: User data saved successfully.');
     } catch (e) {
       print('LOCAL STORAGE ERROR: Failed to save user data. $e');
     }
@@ -92,7 +88,6 @@ class FirebaseService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_userPrefsKey);
-      print('LOCAL STORAGE: User data cleared.');
     } catch (e) {
       print('LOCAL STORAGE ERROR: Failed to clear user data. $e');
     }
@@ -203,42 +198,48 @@ class FirebaseService {
         .doc(user.uid)
         .collection('favorites')
         .snapshots();
-    final watching = _usersCollection
+    final watchHistory = _usersCollection
         .doc(user.uid)
-        .collection('watching')
-        .snapshots();
-    final completed = _usersCollection
-        .doc(user.uid)
-        .collection('completed')
+        .collection('watch_history')
         .snapshots();
     final watchlist = _usersCollection
         .doc(user.uid)
         .collection('watchlist')
         .snapshots();
 
-    return CombineLatestStream.list([
-      favorites,
-      watching,
-      completed,
-      watchlist,
-    ]).map((snapshots) {
+    return CombineLatestStream.list([favorites, watchHistory, watchlist]).map((
+      snapshots,
+    ) {
       final favDocs = snapshots[0].docs;
-      final watchingDocs = snapshots[1].docs;
-      final completedDocs = snapshots[2].docs;
-      final watchlistDocs = snapshots[3].docs;
+      final historyDocs = snapshots[1].docs;
+      final watchlistDocs = snapshots[2].docs;
 
       int movieMins = 0;
       int tvMins = 0;
-      int movieCount = 0;
-      int showCount = 0;
-      int episodeCount = 0;
+
+      int uniqueMoviesCount = 0;
+      int movieRewatchCount = 0;
+
+      // Tracking unique Series IDs
+      Set<int> uniqueSeriesIds = {};
+      Set<int> completedSeriesIds = {}; // Series with 'tv' or 'season' doc
+      Map<int, int> episodesWatchedPerSeries = {}; // SeriesId -> ep count
+
+      int seriesRewatchCount = 0;
 
       Map<String, int> movieGenres = {};
       Map<String, int> tvGenres = {};
       Map<String, int> favGenres = {};
+      Map<String, int> languages = {};
       List<Map<String, dynamic>> recentFavs = [];
 
-      // Process Favorites for specific stats
+      Map<int, int> weeklyData = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0};
+      Map<int, int> monthlyData = {};
+
+      final now = DateTime.now();
+      final last7Days = now.subtract(const Duration(days: 7));
+
+      // 1. Process Favorites
       for (var doc in favDocs) {
         final data = doc.data() as Map<String, dynamic>;
         final genres = data['genres'] as List?;
@@ -250,13 +251,11 @@ class FirebaseService {
         }
       }
 
-      // Get top 5 recent favorites
+      // 2. Sort Recent Favorites
       final sortedFavDocs = List.from(favDocs)
         ..sort((a, b) {
-          final aData = a.data() as Map<String, dynamic>;
-          final bData = b.data() as Map<String, dynamic>;
-          final aTime = aData['added_at'] as Timestamp?;
-          final bTime = bData['added_at'] as Timestamp?;
+          final aTime = (a.data() as Map)['added_at'] as Timestamp?;
+          final bTime = (b.data() as Map)['added_at'] as Timestamp?;
           return (bTime?.seconds ?? 0).compareTo(aTime?.seconds ?? 0);
         });
       recentFavs = sortedFavDocs
@@ -264,41 +263,51 @@ class FirebaseService {
           .map((d) => d.data() as Map<String, dynamic>)
           .toList();
 
-      // For Time-Series Charts (Weekly/Monthly)
-      Map<int, int> weeklyData = {
-        1: 0,
-        2: 0,
-        3: 0,
-        4: 0,
-        5: 0,
-        6: 0,
-        7: 0,
-      }; // Mon-Sun
-      Map<int, int> monthlyData = {}; // Day of month or week index
-
-      final now = DateTime.now();
-      final last7Days = now.subtract(const Duration(days: 7));
-
-      for (var doc in completedDocs) {
+      // 3. Process Watch History
+      for (var doc in historyDocs) {
         final data = doc.data() as Map<String, dynamic>;
+        final int rawId = data['id'] ?? 0;
         final type = data['type'] ?? 'movie';
         final runtime = data['runtime'] ?? 0;
         final genres = data['genres'] as List?;
-        final completedAt = (data['completed_at'] as Timestamp?)?.toDate();
+        final sessions = data['sessions'] as List? ?? [];
+        final watchCount = sessions.length;
+        final lang = data['original_language'] as String? ?? 'en';
 
-        int itemRuntime = 0;
+        languages[lang] = (languages[lang] ?? 0) + watchCount;
+
+        int itemBaseRuntime = 0;
+
         if (type == 'movie') {
-          itemRuntime = (runtime as int);
-          movieMins += itemRuntime;
-          movieCount++;
+          itemBaseRuntime = (runtime as num).toInt();
+          uniqueMoviesCount++;
+          if (watchCount > 1) movieRewatchCount++;
+
           if (genres != null) {
             for (var g in genres) {
               final n = g['name'] as String?;
               if (n != null) movieGenres[n] = (movieGenres[n] ?? 0) + 1;
             }
           }
+          movieMins += (itemBaseRuntime * watchCount);
         } else {
+          // TV logic with Series-level consolidation
+          int baseSeriesId = 0;
           if (type == 'tv') {
+            baseSeriesId = rawId;
+            completedSeriesIds.add(baseSeriesId);
+          } else if (type == 'season') {
+            baseSeriesId = rawId ~/ 1000;
+            completedSeriesIds.add(baseSeriesId);
+          } else if (type == 'episode') {
+            baseSeriesId = rawId ~/ 100000;
+            episodesWatchedPerSeries[baseSeriesId] =
+                (episodesWatchedPerSeries[baseSeriesId] ?? 0) + watchCount;
+          }
+
+          uniqueSeriesIds.add(baseSeriesId);
+
+          if (type == 'tv' || type == 'season') {
             int avgRuntime = 0;
             final avgRuntimeList = data['episode_run_time'] as List?;
             if (avgRuntimeList != null && avgRuntimeList.isNotEmpty) {
@@ -308,22 +317,19 @@ class FirebaseService {
               if (lastEp is Map<String, dynamic>) {
                 avgRuntime = (lastEp['runtime'] as num?)?.toInt() ?? 0;
               }
-              if (avgRuntime == 0) {
-                final nextEp = data['next_episode_to_air'];
-                if (nextEp is Map<String, dynamic>) {
-                  avgRuntime = (nextEp['runtime'] as num?)?.toInt() ?? 0;
-                }
-              }
             }
-            final numberOfEpisodes =
-                (data['number_of_episodes'] as num?)?.toInt() ?? 1;
-            itemRuntime = avgRuntime * numberOfEpisodes;
-            showCount++;
+            if (avgRuntime == 0) avgRuntime = 45;
+
+            final totalEpsInDoc =
+                (data['number_of_episodes'] as num?)?.toInt() ??
+                (type == 'season' ? 10 : 1);
+            itemBaseRuntime = avgRuntime * totalEpsInDoc;
+            if (watchCount > 1) seriesRewatchCount++;
           } else if (type == 'episode') {
-            itemRuntime = (runtime as num).toInt();
-            episodeCount++;
+            itemBaseRuntime = (runtime as num).toInt();
           }
-          tvMins += itemRuntime;
+
+          tvMins += (itemBaseRuntime * watchCount);
           if (genres != null) {
             for (var g in genres) {
               final n = g['name'] as String?;
@@ -332,51 +338,71 @@ class FirebaseService {
           }
         }
 
-        // Aggregate for Charts
-        if (completedAt != null) {
-          // Weekly (Current Week)
-          if (completedAt.isAfter(last7Days)) {
-            weeklyData[completedAt.weekday] =
-                (weeklyData[completedAt.weekday] ?? 0) + itemRuntime;
-          }
-          // Monthly (Current Month)
-          if (completedAt.month == now.month && completedAt.year == now.year) {
-            int weekOfMonth = ((completedAt.day - 1) / 7).floor() + 1;
-            monthlyData[weekOfMonth] =
-                (monthlyData[weekOfMonth] ?? 0) + itemRuntime;
+        // Time-Series
+        for (var s in sessions) {
+          final watchedAt = (s['watched_at'] as Timestamp?)?.toDate();
+          if (watchedAt != null) {
+            if (watchedAt.isAfter(last7Days)) {
+              weeklyData[watchedAt.weekday] =
+                  (weeklyData[watchedAt.weekday] ?? 0) + itemBaseRuntime;
+            }
+            if (watchedAt.month == now.month && watchedAt.year == now.year) {
+              int weekOfMonth = ((watchedAt.day - 1) / 7).floor() + 1;
+              monthlyData[weekOfMonth] =
+                  (monthlyData[weekOfMonth] ?? 0) + itemBaseRuntime;
+            }
           }
         }
       }
 
+      int standaloneEpisodesTotal = 0;
+      episodesWatchedPerSeries.forEach((id, count) {
+        if (!completedSeriesIds.contains(id)) {
+          standaloneEpisodesTotal += count;
+        }
+      });
+
+      // GET TOP 5 MOST REWATCHED
+      final allHistory =
+          historyDocs.map((d) => d.data() as Map<String, dynamic>).toList()
+            ..sort((a, b) {
+              final aSessions = (a['sessions'] as List? ?? []).length;
+              final bSessions = (b['sessions'] as List? ?? []).length;
+              return bSessions.compareTo(aSessions);
+            });
+      final topRewatched = allHistory
+          .where((m) => (m['sessions'] as List? ?? []).length > 1)
+          .take(5)
+          .toList();
+
       final totalMinutes = movieMins + tvMins;
 
-      // Full Genre Details (Sorted)
       final allMovieGenres =
           movieGenres.entries
               .map(
                 (e) => {
                   'name': e.key,
                   'count': e.value,
-                  'percentage': movieCount == 0 ? 0.0 : e.value / movieCount,
+                  'percentage': uniqueMoviesCount == 0
+                      ? 0.0
+                      : e.value / uniqueMoviesCount,
                 },
               )
               .toList()
             ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
-
       final allTvGenres =
           tvGenres.entries
               .map(
                 (e) => {
                   'name': e.key,
                   'count': e.value,
-                  'percentage': (showCount + episodeCount) == 0
+                  'percentage': uniqueSeriesIds.isEmpty
                       ? 0.0
-                      : e.value / (showCount + episodeCount),
+                      : e.value / uniqueSeriesIds.length,
                 },
               )
               .toList()
             ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
-
       final allFavGenres =
           favGenres.entries
               .map(
@@ -391,27 +417,34 @@ class FirebaseService {
               .toList()
             ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
+      final languageStats =
+          languages.entries
+              .map((e) => {'lang': e.key, 'count': e.value})
+              .toList()
+            ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+
       return {
         'favorites': favDocs.length,
-        'watching': watchingDocs.length,
-        'completed': completedDocs.length,
-        'watchlist': watchlistDocs.length,
+        'movies': uniqueMoviesCount,
+        'series': uniqueSeriesIds.length, // Priority: Total Unique Shows
+        'episodes':
+            standaloneEpisodesTotal, // Priority: Episodes only for incomplete shows
+        'movieRewatch': movieRewatchCount,
+        'seriesRewatch': seriesRewatchCount,
         'watchTimeHrs': (totalMinutes / 60).toStringAsFixed(1),
         'movieMinutes': movieMins,
         'tvMinutes': tvMins,
-        'movies': movieCount,
-        'shows': showCount,
-        'episodes': episodeCount,
         'allMovieGenres': allMovieGenres,
         'allTvGenres': allTvGenres,
         'allFavGenres': allFavGenres,
+        'languageStats': languageStats,
         'recentFavs': recentFavs,
-        'weeklyData': weeklyData, // Map<WeekdayIndex, Minutes>
-        'monthlyData': monthlyData, // Map<WeekOfMonth, Minutes>
-        'completionRate': (watchlistDocs.length + completedDocs.length) == 0
+        'topRewatched': topRewatched,
+        'weeklyData': weeklyData,
+        'monthlyData': monthlyData,
+        'completionRate': (watchlistDocs.length + historyDocs.length) == 0
             ? 0.0
-            : completedDocs.length /
-                  (watchlistDocs.length + completedDocs.length),
+            : historyDocs.length / (watchlistDocs.length + historyDocs.length),
       };
     });
   }
@@ -427,38 +460,34 @@ class FirebaseService {
         .map((doc) => doc.exists);
   }
 
-  Future<void> markAsCompleted({
+  Future<void> logWatchSession({
     required int id,
     required String type,
+    required String platform,
     required Map<String, dynamic> details,
   }) async {
     final user = currentUser;
     if (user == null) return;
-
     await _runWithRetry(() async {
-      // 1. Add to completed
-      final completedDoc = _usersCollection
+      final docRef = _usersCollection
           .doc(user.uid)
-          .collection('completed')
+          .collection('watch_history')
           .doc(id.toString());
-
-      final Map<String, dynamic> uploadData = Map<String, dynamic>.from(
-        details,
-      );
-      uploadData['id'] = id;
-      uploadData['type'] = type;
-      uploadData['completed_at'] = FieldValue.serverTimestamp();
-
-      await completedDoc.set(uploadData, SetOptions(merge: true));
-
-      // 2. Remove from watching
-      await _usersCollection
-          .doc(user.uid)
-          .collection('watching')
-          .doc(id.toString())
-          .delete();
-
-      // 3. Remove from watchlist (Bucket List)
+      final session = {'platform': platform, 'watched_at': Timestamp.now()};
+      final doc = await docRef.get();
+      if (doc.exists) {
+        await docRef.update({
+          'sessions': FieldValue.arrayUnion([session]),
+        });
+      } else {
+        final Map<String, dynamic> uploadData = Map<String, dynamic>.from(
+          details,
+        );
+        uploadData['id'] = id;
+        uploadData['type'] = type;
+        uploadData['sessions'] = [session];
+        await docRef.set(uploadData);
+      }
       await _usersCollection
           .doc(user.uid)
           .collection('watchlist')
@@ -467,24 +496,34 @@ class FirebaseService {
     });
   }
 
-  Stream<QuerySnapshot> getCompletedStream() {
+  Stream<DocumentSnapshot> getWatchHistory(int id) {
+    final user = currentUser;
+    if (user == null) throw Exception('No user');
+    return _usersCollection
+        .doc(user.uid)
+        .collection('watch_history')
+        .doc(id.toString())
+        .snapshots();
+  }
+
+  Stream<QuerySnapshot> getWatchHistoryStream() {
     final user = currentUser;
     if (user == null) return const Stream.empty();
     return _usersCollection
         .doc(user.uid)
-        .collection('completed')
-        .orderBy('completed_at', descending: true)
+        .collection('watch_history')
         .snapshots(includeMetadataChanges: true);
   }
 
-  Stream<QuerySnapshot> getWatchingStream() {
+  Stream<bool> isWatched(int id) {
     final user = currentUser;
-    if (user == null) return const Stream.empty();
+    if (user == null) return Stream.value(false);
     return _usersCollection
         .doc(user.uid)
-        .collection('watching')
-        .orderBy('updated_at', descending: true)
-        .snapshots(includeMetadataChanges: true);
+        .collection('watch_history')
+        .doc(id.toString())
+        .snapshots()
+        .map((doc) => doc.exists);
   }
 
   Stream<QuerySnapshot> getWatchlistStream() {
@@ -507,89 +546,6 @@ class FirebaseService {
         .snapshots(includeMetadataChanges: true);
   }
 
-  Stream<bool> isWatching(int id) {
-    final user = currentUser;
-    if (user == null) return Stream.value(false);
-    return _usersCollection
-        .doc(user.uid)
-        .collection('watching')
-        .doc(id.toString())
-        .snapshots()
-        .map((doc) => doc.exists);
-  }
-
-  Stream<bool> isCompleted(int id) {
-    final user = currentUser;
-    if (user == null) return Stream.value(false);
-    return _usersCollection
-        .doc(user.uid)
-        .collection('completed')
-        .doc(id.toString())
-        .snapshots()
-        .map((doc) => doc.exists);
-  }
-
-  Future<void> addToWatching({
-    required int id,
-    required String type,
-    required Map<String, dynamic> details,
-  }) async {
-    final user = currentUser;
-    if (user == null) return;
-
-    await _runWithRetry(() async {
-      final docRef = _usersCollection
-          .doc(user.uid)
-          .collection('watching')
-          .doc(id.toString());
-
-      final Map<String, dynamic> uploadData = Map<String, dynamic>.from(
-        details,
-      );
-      uploadData['id'] = id;
-      uploadData['type'] = type;
-      uploadData['updated_at'] = FieldValue.serverTimestamp();
-
-      await docRef.set(uploadData, SetOptions(merge: true));
-    });
-  }
-
-  Stream<List<Map<String, dynamic>>> getAllLibraryItemsStream() {
-    final user = currentUser;
-    if (user == null) return Stream.value([]);
-
-    final f = _usersCollection
-        .doc(user.uid)
-        .collection('favorites')
-        .snapshots();
-    final w = _usersCollection.doc(user.uid).collection('watching').snapshots();
-    final c = _usersCollection
-        .doc(user.uid)
-        .collection('completed')
-        .snapshots();
-    final l = _usersCollection
-        .doc(user.uid)
-        .collection('watchlist')
-        .snapshots();
-
-    return CombineLatestStream.list([f, w, c, l]).map((snapshots) {
-      final List<Map<String, dynamic>> items = [];
-      final Set<int> seenIds = {};
-
-      for (var snap in snapshots) {
-        for (var doc in snap.docs) {
-          final data = doc.data() as Map<String, dynamic>;
-          final id = data['id'] as int?;
-          if (id != null && !seenIds.contains(id)) {
-            items.add(data);
-            seenIds.add(id);
-          }
-        }
-      }
-      return items;
-    });
-  }
-
   Future<void> signUp({
     required String email,
     required String password,
@@ -597,13 +553,10 @@ class FirebaseService {
     required String mobile,
   }) async {
     try {
-      // 1. Create Auth User
       UserCredential credential = await _auth.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
-
-      // 2. Store Extra Details in Firestore
       if (credential.user != null) {
         final userData = {
           'uid': credential.user!.uid,
@@ -613,22 +566,14 @@ class FirebaseService {
           'created_at': FieldValue.serverTimestamp(),
           'language': 'en',
         };
-
         await _runWithRetry(() async {
           await _usersCollection.doc(credential.user!.uid).set(userData);
         });
-
-        print('FIRESTORE: User profile stored.');
       }
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'email-already-in-use') {
-        throw 'The account already exists for that email.';
-      } else if (e.code == 'weak-password') {
-        throw 'The password provided is too weak.';
-      }
-      throw 'Something went wrong. Please try again.';
+      throw e.code;
     } catch (e) {
-      throw 'Something went wrong. Please try again.';
+      throw 'Signup failed';
     }
   }
 
@@ -637,20 +582,16 @@ class FirebaseService {
     required String password,
   }) async {
     try {
-      // 1. Authenticate with Firebase Auth
       UserCredential credential = await _auth.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
-
-      // 2. Fetch User Profile from Firestore
       if (credential.user != null) {
         final doc = await _runWithRetry(() async {
           return await _usersCollection
               .doc(credential.user!.uid)
               .get(const GetOptions(source: Source.serverAndCache));
         });
-
         if (doc.exists) {
           final data = doc.data() as Map<String, dynamic>;
           if (data['language'] != null) {
@@ -658,25 +599,19 @@ class FirebaseService {
             await prefs.setString(_languagePrefsKey, data['language']);
           }
           return data;
-        } else {
-          return {'uid': credential.user!.uid, 'email': email};
         }
       }
-      throw 'User credential empty';
+      throw 'User not found';
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found' ||
-          e.code == 'wrong-password' ||
-          e.code == 'invalid-credential') {
-        throw 'Invalid email or password.';
-      }
-      throw 'Something went wrong. Please try again.';
+      throw e.code;
     } catch (e) {
-      throw 'Something went wrong. Please try again.';
+      throw 'Signin failed';
     }
   }
 
   Future<void> signOut() async {
     await _auth.signOut();
-    await clearUserData();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_userPrefsKey);
   }
 }
