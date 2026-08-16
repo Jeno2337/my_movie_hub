@@ -844,6 +844,10 @@ class _DashboardScreenState extends State<DashboardScreen>
               _buildRewatchIntensity(stats),
               const SizedBox(height: 35),
 
+              _buildSectionTitle('Platform Distribution'),
+              _buildPlatformDistribution(stats['platformStats'] as List?),
+              const SizedBox(height: 35),
+
               _buildSectionTitle('Weekly Watch Trends'),
               _buildWeeklyLineChart(stats['weeklyData'] as Map<int, int>?),
               const SizedBox(height: 35),
@@ -1253,6 +1257,125 @@ class _DashboardScreenState extends State<DashboardScreen>
       default:
         return Colors.amber;
     }
+  }
+
+  Widget _buildPlatformDistribution(List? platforms) {
+    if (platforms == null || platforms.isEmpty) {
+      return const SizedBox(
+        height: 100,
+        child: Center(
+          child: Text(
+            'No platform data yet',
+            style: TextStyle(color: Colors.white24),
+          ),
+        ),
+      );
+    }
+
+    final totalSessions = platforms.fold(
+      0,
+      (sum, p) => sum + (p['count'] as int),
+    );
+
+    return Column(
+      children: platforms.map((p) {
+        final String name = p['name'];
+        final int count = p['count'];
+        final double pct = totalSessions == 0 ? 0 : count / totalSessions;
+        final color = _getPlatformColor(name);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: const Color(0xFF161616),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: color.withAlpha(30)),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: color.withAlpha(20),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(_getPlatformIcon(name), color: color, size: 16),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.toUpperCase(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                        Text(
+                          '$count SESSIONS',
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(100),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '${(pct * 100).toInt()}%',
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: LinearProgressIndicator(
+                  value: pct,
+                  minHeight: 6,
+                  backgroundColor: Colors.white.withAlpha(5),
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Color _getPlatformColor(String name) {
+    final n = name.toLowerCase();
+    if (n.contains('netflix')) return const Color(0xFFE50914);
+    if (n.contains('disney') || n.contains('hotstar'))
+      return const Color(0xFF0063E5);
+    if (n.contains('prime')) return const Color(0xFF00A8E1);
+    if (n.contains('sony')) return const Color(0xFF701FD1);
+    if (n.contains('zee')) return const Color(0xFF00B9F1);
+    if (n.contains('sun')) return const Color(0xFFFFD700);
+    if (n.contains('jio')) return const Color(0xFFD32F2F);
+    if (n.contains('download')) return Colors.greenAccent;
+    return Colors.amber;
+  }
+
+  IconData _getPlatformIcon(String name) {
+    final n = name.toLowerCase();
+    if (n.contains('download')) return Icons.download_done_rounded;
+    if (n.contains('cinema') || n.contains('theatre'))
+      return Icons.theaters_rounded;
+    return Icons.play_circle_fill_rounded;
   }
 
   Widget _buildEpisodeMilestone(int count) {

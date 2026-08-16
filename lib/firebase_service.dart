@@ -235,6 +235,7 @@ class FirebaseService {
 
       Map<int, int> weeklyData = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0};
       Map<int, int> monthlyData = {};
+      Map<String, int> platformStats = {};
 
       final now = DateTime.now();
       final last7Days = now.subtract(const Duration(days: 7));
@@ -338,8 +339,11 @@ class FirebaseService {
           }
         }
 
-        // Time-Series
+        // Time-Series & Platforms
         for (var s in sessions) {
+          final p = s['platform'] as String? ?? 'Other';
+          platformStats[p] = (platformStats[p] ?? 0) + 1;
+
           final watchedAt = (s['watched_at'] as Timestamp?)?.toDate();
           if (watchedAt != null) {
             if (watchedAt.isAfter(last7Days)) {
@@ -423,6 +427,12 @@ class FirebaseService {
               .toList()
             ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
+      final platformDistribution =
+          platformStats.entries
+              .map((e) => {'name': e.key, 'count': e.value})
+              .toList()
+            ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+
       return {
         'favorites': favDocs.length,
         'movies': uniqueMoviesCount,
@@ -442,6 +452,7 @@ class FirebaseService {
         'topRewatched': topRewatched,
         'weeklyData': weeklyData,
         'monthlyData': monthlyData,
+        'platformStats': platformDistribution,
         'completionRate': (watchlistDocs.length + historyDocs.length) == 0
             ? 0.0
             : historyDocs.length / (watchlistDocs.length + historyDocs.length),
