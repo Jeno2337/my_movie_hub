@@ -67,27 +67,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _importStatus = 'Opening file picker...';
       });
 
-      debugPrint('IMPORT: Starting pickFiles...');
-      // Static method for file_picker 12.0.0+
-      final List<PlatformFile> resultList = await FilePicker.pickFiles(
+      debugPrint('IMPORT: Starting pickFile...');
+      final PlatformFile? result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['xlsx'],
-        allowMultiple: false,
       );
 
-      if (resultList.isEmpty) {
+      if (result == null) {
         debugPrint('IMPORT: User cancelled picker.');
         if (mounted) setState(() => _isImporting = false);
         return;
       }
 
-      final PlatformFile result = resultList.first;
-
       if (mounted) {
         setState(() => _importStatus = 'Reading file content...');
       }
 
-      // 2. Reliable Byte Loading from Path (Standard for Mobile)
+      // 2. Reliable Byte Loading
       Uint8List bytes;
       if (result.path != null) {
         final file = File(result.path!);
@@ -140,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final totalRowsCount = sheet.rows.length;
       debugPrint('IMPORT: Sheet "$activeSheetName" has $totalRowsCount rows.');
 
-      // 5. Row Processing
+      // 5. Intelligent Row Processing - Updated Schema: Title, Type, TVDB ID, TMDB ID
       for (int i = 1; i < totalRowsCount; i++) {
         final List<dynamic> row = sheet.rows[i];
 
@@ -152,20 +148,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
         String title = 'Unknown';
         String typeRaw = 'movie';
         String idStr = '';
-        String platform = 'Other';
+        String platform = 'Other'; // Default if not in schema
 
         try {
+          // Schema based on user image: [0] Title, [1] Type, [2] TVDB ID, [3] TMDB ID
           if (row.length > 0 && row[0] != null) {
             title = row[0].toString().trim();
           }
           if (row.length > 1 && row[1] != null) {
             typeRaw = row[1].toString().toLowerCase();
           }
-          if (row.length > 2 && row[2] != null) {
-            idStr = row[2].toString().trim();
-          }
+          // Prioritize TMDB ID (Column 3) for our API
           if (row.length > 3 && row[3] != null) {
-            platform = row[3].toString().trim();
+            idStr = row[3].toString().trim();
+          } else if (row.length > 2 && row[2] != null) {
+            // Fallback to TVDB ID if TMDB is missing (though our app primarily uses TMDB)
+            idStr = row[2].toString().trim();
           }
         } catch (e) {
           debugPrint('IMPORT: Row $i Parsing Error: $e');
@@ -173,6 +171,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           continue;
         }
 
+        // Mapping to Internal Types
         String type = 'movie';
         if (typeRaw.contains('series') || typeRaw.contains('tv')) {
           type = 'tv';
@@ -197,6 +196,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         }
 
         try {
+          // Fetch full TMDB metadata and log session
           final details = await _apiService.fetchDetails(type, id);
           await _firebaseService.logWatchSession(
             id: id,
