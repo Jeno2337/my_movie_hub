@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_service.dart';
 import 'dashboard_screen.dart';
@@ -137,6 +138,14 @@ class _LoginScreenState extends State<LoginScreen>
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
+
+      // PERSISTENCE FIX: Save UID to Local Storage immediately
+      if (userData['uid'] != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('persisted_uid', userData['uid']);
+        debugPrint('💾 UID Persisted to Local Storage: ${userData['uid']}');
+      }
+
       await _firebaseService.saveUserData(userData);
       if (mounted) {
         Navigator.pushReplacement(

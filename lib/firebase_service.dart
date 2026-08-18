@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -192,7 +193,14 @@ class FirebaseService {
 
   Stream<Map<String, dynamic>> getLibraryStats() {
     final user = currentUser;
-    if (user == null) return Stream.value({});
+    if (user == null) {
+      debugPrint(
+        '🚨 getLibraryStats: No user session found. Returning empty stats.',
+      );
+      return Stream.value({});
+    }
+
+    debugPrint('📊 getLibraryStats: Fetching data for User: ${user.uid}');
 
     final favorites = _usersCollection
         .doc(user.uid)

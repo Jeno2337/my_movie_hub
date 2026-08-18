@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
 
 import 'api_service.dart';
@@ -56,9 +57,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       // 1. Permission Check
       if (Platform.isAndroid) {
+        // Request storage permissions. For Android 13+, this requests media permissions internally.
         final status = await Permission.storage.request();
-        if (!status.isGranted) {
-          throw 'Storage permission is required to read files.';
+        // Also request manageExternalStorage for broader access if needed on some devices
+        final manageStatus = await Permission.manageExternalStorage.request();
+
+        if (!status.isGranted && !manageStatus.isGranted) {
+          debugPrint(
+            'IMPORT: Permission not fully granted. Attempting anyway as FilePicker might handle it.',
+          );
         }
       }
 
@@ -573,6 +580,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildLogoutAction() {
     return GestureDetector(
       onTap: () async {
+        // Clear local UID persistence
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('persisted_uid');
+        debugPrint('🧹 Persisted UID cleared from Local Storage');
+
         await _firebaseService.signOut();
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(

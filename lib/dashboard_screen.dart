@@ -871,10 +871,22 @@ class _DashboardScreenState extends State<DashboardScreen>
               const SizedBox(height: 35),
 
               _buildSectionTitle('Movie Genre Breakdown'),
+              _buildFavoriteRadarChart(
+                stats['allMovieGenres'] as List?,
+                color: Colors.blueAccent,
+                label: 'at least 3 movies',
+              ),
+              const SizedBox(height: 20),
               _buildFullGenreReport(stats['allMovieGenres'] as List?),
               const SizedBox(height: 35),
 
               _buildSectionTitle('Series Genre Breakdown'),
+              _buildFavoriteRadarChart(
+                stats['allTvGenres'] as List?,
+                color: Colors.pinkAccent,
+                label: 'at least 3 series',
+              ),
+              const SizedBox(height: 20),
               _buildFullGenreReport(stats['allTvGenres'] as List?),
               const SizedBox(height: 50),
             ],
@@ -1035,9 +1047,10 @@ class _DashboardScreenState extends State<DashboardScreen>
         'No legends yet',
         style: TextStyle(color: Colors.white24),
       );
-    return SizedBox(
-      height: 180,
+    return Container(
+      height: 220, // Increased height to prevent clipping
       child: ListView.separated(
+        padding: const EdgeInsets.only(bottom: 20), // Padding at bottom for badge
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
         separatorBuilder: (c, i) => const SizedBox(width: 15),
@@ -1059,6 +1072,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 Container(
                   width: 110,
+                  height: 160, // Fixed height for poster
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(15),
                     image: DecorationImage(
@@ -1074,16 +1088,21 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ),
                 Positioned(
-                  bottom: -10,
+                  bottom: -15, // Adjusted to be fully visible
                   left: 10,
                   right: 10,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     decoration: BoxDecoration(
                       color: Colors.amber,
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black54, blurRadius: 4),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.amber.withAlpha(100),
+                          blurRadius: 10,
+                          spreadRadius: -2,
+                        ),
+                        const BoxShadow(color: Colors.black54, blurRadius: 4),
                       ],
                     ),
                     child: Text(
@@ -1319,7 +1338,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                           ),
                         ),
                         Text(
-                          '$count SESSIONS',
+                          '$count MOVIES / SERIES',
                           style: TextStyle(
                             color: Colors.white.withAlpha(100),
                             fontSize: 10,
@@ -2162,12 +2181,21 @@ Widget _buildWeeklyLineChart(Map<int, int>? data) {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
+              interval: 1,
               getTitlesWidget: (val, meta) {
-                const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-                if (val < 1 || val > 7) return const Text('');
-                return Text(
-                  days[val.toInt() - 1],
-                  style: const TextStyle(color: Colors.white38, fontSize: 10),
+                const days = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+                final int index = val.toInt();
+                if (index < 1 || index > 7) return const SizedBox.shrink();
+                
+                // Only show labels for integer values to avoid duplication
+                if (val != index.toDouble()) return const SizedBox.shrink();
+
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8.0),
+                  child: Text(
+                    days[index],
+                    style: const TextStyle(color: Colors.white38, fontSize: 10),
+                  ),
                 );
               },
             ),
@@ -2206,14 +2234,14 @@ Widget _buildWeeklyLineChart(Map<int, int>? data) {
   );
 }
 
-Widget _buildFavoriteRadarChart(List? genres) {
+Widget _buildFavoriteRadarChart(List? genres, {Color color = Colors.amber, String label = 'at least 3 items'}) {
   if (genres == null || genres.length < 3)
-    return const SizedBox(
+    return SizedBox(
       height: 100,
       child: Center(
         child: Text(
-          'Favorite at least 3 items to unlock Radar Chart',
-          style: TextStyle(color: Colors.white24, fontSize: 12),
+          'Log $label to unlock Radar Chart',
+          style: const TextStyle(color: Colors.white24, fontSize: 12),
         ),
       ),
     );
@@ -2229,8 +2257,8 @@ Widget _buildFavoriteRadarChart(List? genres) {
       RadarChartData(
         dataSets: [
           RadarDataSet(
-            fillColor: Colors.amber.withAlpha(50),
-            borderColor: Colors.amber,
+            fillColor: color.withAlpha(50),
+            borderColor: color,
             borderWidth: 2,
             entryRadius: 3,
             dataEntries: topGenres

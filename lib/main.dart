@@ -21,6 +21,7 @@ void main() async {
       persistenceEnabled: true,
       cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
     );
+
     debugPrint('✅ Firebase & Firestore Persistent Initialized');
   } catch (e) {
     debugPrint('❌ Initialization Error: $e');
@@ -45,30 +46,42 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: Colors.black,
       ),
-      // Use StreamBuilder to handle Auth State changes reactively.
-      // This is crucial for Android where the currentUser might take a moment to be available.
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          // While waiting for initial connection state
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Scaffold(
-              backgroundColor: Colors.black,
-              body: Center(
-                child: CircularProgressIndicator(color: Colors.amber),
-              ),
-            );
-          }
+      // Pure Firebase Auth Stream is the most reliable source of truth
+      home: const AuthGate(),
+    );
+  }
+}
 
-          // If a user session (token) is found
-          if (snapshot.hasData && snapshot.data != null) {
-            return const DashboardScreen();
-          }
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
 
-          // If no session is found, show Login
-          return const LoginScreen();
-        },
-      ),
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        debugPrint(
+          '📡 Auth Stream: ${snapshot.connectionState} | HasData: ${snapshot.hasData}',
+        );
+
+        // 1. While Firebase is initializing/checking the persistent token
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            backgroundColor: Colors.black,
+            body: Center(child: CircularProgressIndicator(color: Colors.amber)),
+          );
+        }
+
+        // 2. Check if we have an active user session
+        if (snapshot.hasData && snapshot.data != null) {
+          debugPrint('🚀 Persistent session detected: ${snapshot.data!.uid}');
+          return const DashboardScreen();
+        }
+
+        // 3. No session found - show login
+        debugPrint('🔑 No active session. Showing Login.');
+        return const LoginScreen();
+      },
     );
   }
 }
