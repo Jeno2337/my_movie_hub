@@ -580,15 +580,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildLogoutAction() {
     return GestureDetector(
       onTap: () async {
-        // Clear local UID persistence
         final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('has_started');
         await prefs.remove('persisted_uid');
-        debugPrint('🧹 Persisted UID cleared from Local Storage');
-
-        await _firebaseService.signOut();
+        await prefs.remove('user_data');
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const LoginScreen()),
+            MaterialPageRoute(builder: (context) => const GetStartedScreen()),
             (route) => false,
           );
         }
@@ -596,19 +594,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 20),
         decoration: BoxDecoration(
-          color: Colors.redAccent.withAlpha(20),
+          color: Colors.white.withAlpha(15),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.redAccent.withAlpha(40)),
+          border: Border.all(color: Colors.white.withAlpha(30)),
         ),
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.logout_rounded, color: Colors.redAccent, size: 22),
+            Icon(Icons.restart_alt_rounded, color: Colors.white70, size: 22),
             SizedBox(width: 10),
             Text(
-              'LOGOUT ACCOUNT',
+              'RESET GET STARTED ONBOARDING',
               style: TextStyle(
-                color: Colors.redAccent,
+                color: Colors.white70,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.5,
                 fontSize: 13,

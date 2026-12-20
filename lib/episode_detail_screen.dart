@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api_service.dart';
@@ -410,10 +410,10 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
         widget.tvId * 100000 +
         widget.seasonNumber * 1000 +
         widget.episodeNumber;
-    return StreamBuilder<DocumentSnapshot>(
+    return StreamBuilder<Map<String, dynamic>?>(
       stream: _firebaseService.getWatchHistory(episodeId),
       builder: (context, snapshot) {
-        final hasWatched = snapshot.hasData && snapshot.data!.exists;
+        final hasWatched = snapshot.hasData && snapshot.data != null;
 
         return Row(
           children: [
@@ -481,23 +481,40 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
     );
   }
 
+  String _formatSessionDateTime(dynamic rawDateTime) {
+    if (rawDateTime == null) return 'Date unknown';
+    DateTime? dt;
+    if (rawDateTime is String) {
+      dt = DateTime.tryParse(rawDateTime);
+    } else if (rawDateTime is DateTime) {
+      dt = rawDateTime;
+    }
+    if (dt != null) {
+      return DateFormat('MMM d, yyyy • h:mm a').format(dt.toLocal());
+    }
+    return 'Date unknown';
+  }
+
   Widget _buildWatchHistorySection() {
     final episodeId =
         widget.tvId * 100000 +
         widget.seasonNumber * 1000 +
         widget.episodeNumber;
-    return StreamBuilder<DocumentSnapshot>(
+    return StreamBuilder<Map<String, dynamic>?>(
       stream: _firebaseService.getWatchHistory(episodeId),
       builder: (context, snapshot) {
-        if (!snapshot.hasData || !snapshot.data!.exists)
+        if (!snapshot.hasData || snapshot.data == null) {
           return const SizedBox.shrink();
+        }
 
-        final data = snapshot.data!.data() as Map<String, dynamic>;
+        final data = snapshot.data!;
         final List sessions = data['sessions'] ?? [];
+
+        if (sessions.isEmpty) return const SizedBox.shrink();
 
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: Colors.amber.withAlpha(10),
             borderRadius: BorderRadius.circular(15),
@@ -513,9 +530,9 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                     color: Colors.amber,
                     size: 18,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Text(
-                    'WATCHED ${sessions.length} ${sessions.length == 1 ? 'TIME' : 'TIMES'}',
+                    'WATCH HISTORY (${sessions.length} ${sessions.length == 1 ? 'SESSION' : 'SESSIONS'})',
                     style: const TextStyle(
                       color: Colors.amber,
                       fontSize: 12,
@@ -525,36 +542,107 @@ class _EpisodeDetailScreenState extends State<EpisodeDetailScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 15),
-              SizedBox(
-                height: 35,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: sessions.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final session = sessions[index];
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(10),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white.withAlpha(10)),
+              const SizedBox(height: 12),
+              Column(
+                children: List.generate(sessions.length, (index) {
+                  final session = sessions[index];
+                  final platform = session['platform'] ?? 'Other';
+                  final dateTimeStr = _formatSessionDateTime(
+                    session['watched_at'],
+                  );
+                  final isRewatch = index > 0;
+                  final label = isRewatch ? 'Rewatch #$index' : 'First Watch';
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isRewatch
+                            ? Colors.amber.withAlpha(60)
+                            : Colors.white.withAlpha(20),
                       ),
-                      child: Center(
-                        child: Text(
-                          session['platform'],
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              isRewatch
+                                  ? Icons.replay_rounded
+                                  : Icons.play_circle_fill_rounded,
+                              color: isRewatch
+                                  ? Colors.amber
+                                  : Colors.greenAccent,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      platform,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isRewatch
+                                            ? Colors.amber.withAlpha(30)
+                                            : Colors.greenAccent.withAlpha(30),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          color: isRewatch
+                                              ? Colors.amber
+                                              : Colors.greenAccent,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  dateTimeStr,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ),
-                    );
-                  },
-                ),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: Colors.greenAccent,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  );
+                }),
               ),
             ],
           ),

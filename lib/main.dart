@@ -1,30 +1,18 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dashboard_screen.dart';
-import 'firebase_options.dart';
+import 'isar_service.dart';
 import 'login_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    // 1. Initialize Firebase
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-
-    // 2. Configure Firestore Settings for Offline Persistence
-    FirebaseFirestore.instance.settings = const Settings(
-      persistenceEnabled: true,
-      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-    );
-
-    debugPrint('✅ Firebase & Firestore Persistent Initialized');
+    await IsarService().isar;
+    debugPrint('✅ Isar Local Database Initialized');
   } catch (e) {
-    debugPrint('❌ Initialization Error: $e');
+    debugPrint('❌ Isar Initialization Error: $e');
   }
 
   runApp(const MyApp());
@@ -46,7 +34,6 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: Colors.black,
       ),
-      // Pure Firebase Auth Stream is the most reliable source of truth
       home: const AuthGate(),
     );
   }
@@ -57,14 +44,11 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+    return FutureBuilder<bool>(
+      future: SharedPreferences.getInstance().then(
+        (p) => p.getBool('has_started') ?? false,
+      ),
       builder: (context, snapshot) {
-        debugPrint(
-          '📡 Auth Stream: ${snapshot.connectionState} | HasData: ${snapshot.hasData}',
-        );
-
-        // 1. While Firebase is initializing/checking the persistent token
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             backgroundColor: Colors.black,
@@ -72,15 +56,11 @@ class AuthGate extends StatelessWidget {
           );
         }
 
-        // 2. Check if we have an active user session
-        if (snapshot.hasData && snapshot.data != null) {
-          debugPrint('🚀 Persistent session detected: ${snapshot.data!.uid}');
+        if (snapshot.data == true) {
           return const DashboardScreen();
         }
 
-        // 3. No session found - show login
-        debugPrint('🔑 No active session. Showing Login.');
-        return const LoginScreen();
+        return const GetStartedScreen();
       },
     );
   }

@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
@@ -475,20 +474,20 @@ class _DashboardScreenState extends State<DashboardScreen>
             totalPages: _totalPages,
             onPageChanged: (p) => _fetchDiscover(page: p),
           ),
-          _buildFirestoreStreamGrid(
+          _buildLocalStreamGrid(
             _firebaseService.getWatchHistoryStream(),
             icon: Icons.check_circle_outline_rounded,
             title: 'No Movies Watched',
             subtitle: 'Start logging your sessions to see them here.',
           ),
-          _buildFirestoreStreamGrid(
+          _buildLocalStreamGrid(
             _firebaseService.getWatchHistoryStream(),
             icon: Icons.replay_rounded,
             title: 'No Rewatches Yet',
             subtitle: 'Movies you watch more than once will appear here.',
             filter: (data) => (data['sessions'] as List? ?? []).length > 1,
           ),
-          _buildFirestoreStreamGrid(
+          _buildLocalStreamGrid(
             _firebaseService.getWatchlistStream(),
             icon: Icons.bookmark_add_rounded,
             title: 'Bucket List is Clear',
@@ -512,14 +511,14 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildFirestoreStreamGrid(
-    Stream<QuerySnapshot> stream, {
+  Widget _buildLocalStreamGrid(
+    Stream<List<Map<String, dynamic>>> stream, {
     required IconData icon,
     required String title,
     required String subtitle,
     bool Function(Map<String, dynamic>)? filter,
   }) {
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder<List<Map<String, dynamic>>>(
       stream: stream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -529,14 +528,14 @@ class _DashboardScreenState extends State<DashboardScreen>
             subtitle: 'We couldn\'t reach your library.',
           );
         }
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (!snapshot.hasData &&
+            snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
             child: CircularProgressIndicator(color: Colors.white),
           );
         }
-        final allDocs = snapshot.data?.docs ?? [];
-        final docs = allDocs.where((doc) {
-          final data = doc.data() as Map<String, dynamic>;
+        final allItems = snapshot.data ?? [];
+        final items = allItems.where((data) {
           final type = data['type'] ?? 'movie';
           if (filter != null && !filter(data)) return false;
           if (_libraryType == 'tv') {
@@ -544,7 +543,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           }
           return type == 'movie';
         }).toList();
-        if (docs.isEmpty) {
+        if (items.isEmpty) {
           return _buildCinematicPlaceholder(
             icon: icon,
             title: title,
@@ -559,11 +558,11 @@ class _DashboardScreenState extends State<DashboardScreen>
             crossAxisSpacing: 15,
             mainAxisSpacing: 15,
           ),
-          itemCount: docs.length,
+          itemCount: items.length,
           itemBuilder: (context, index) {
-            final data = docs[index].data() as Map<String, dynamic>;
+            final data = items[index];
             final movie = Movie(
-              id: data['id'],
+              id: data['id'] ?? 0,
               title: data['title'] ?? data['name'] ?? 'Unknown',
               posterPath: data['poster_path'] ?? data['still_path'] ?? '',
               releaseDate: '',
@@ -578,28 +577,31 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Widget _buildFavoritesTab() {
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _firebaseService.getFavoritesStream(),
       builder: (context, snapshot) {
         if (snapshot.hasError) return _buildPlaceholder('Error loading data');
-        if (snapshot.connectionState == ConnectionState.waiting)
+        if (!snapshot.hasData &&
+            snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
             child: CircularProgressIndicator(color: Colors.white),
           );
-        final allDocs = snapshot.data?.docs ?? [];
-        final favDocs = allDocs.where((doc) {
-          final data = doc.data() as Map<String, dynamic>;
+        }
+        final allItems = snapshot.data ?? [];
+        final favItems = allItems.where((data) {
           final type = data['type'] ?? 'movie';
-          if (_libraryType == 'tv')
+          if (_libraryType == 'tv') {
             return type == 'tv' || type == 'episode' || type == 'season';
+          }
           return type == 'movie';
         }).toList();
-        if (favDocs.isEmpty)
+        if (favItems.isEmpty) {
           return _buildCinematicPlaceholder(
             icon: Icons.favorite_rounded,
             title: 'Cinematic Soulmates',
             subtitle: 'Heart the movies you love.',
           );
+        }
         return GridView.builder(
           padding: const EdgeInsets.all(20),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -608,11 +610,11 @@ class _DashboardScreenState extends State<DashboardScreen>
             crossAxisSpacing: 15,
             mainAxisSpacing: 15,
           ),
-          itemCount: favDocs.length,
+          itemCount: favItems.length,
           itemBuilder: (context, index) {
-            final data = favDocs[index].data() as Map<String, dynamic>;
+            final data = favItems[index];
             final movie = Movie(
-              id: data['id'],
+              id: data['id'] ?? 0,
               title: data['title'] ?? data['name'] ?? 'Unknown',
               posterPath: data['poster_path'] ?? data['still_path'] ?? '',
               releaseDate: '',
@@ -1050,7 +1052,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     return Container(
       height: 220, // Increased height to prevent clipping
       child: ListView.separated(
-        padding: const EdgeInsets.only(bottom: 20), // Padding at bottom for badge
+        padding: const EdgeInsets.only(
+          bottom: 20,
+        ), // Padding at bottom for badge
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
         separatorBuilder: (c, i) => const SizedBox(width: 15),
@@ -2183,10 +2187,19 @@ Widget _buildWeeklyLineChart(Map<int, int>? data) {
               showTitles: true,
               interval: 1,
               getTitlesWidget: (val, meta) {
-                const days = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+                const days = [
+                  '',
+                  'Mon',
+                  'Tue',
+                  'Wed',
+                  'Thu',
+                  'Fri',
+                  'Sat',
+                  'Sun',
+                ];
                 final int index = val.toInt();
                 if (index < 1 || index > 7) return const SizedBox.shrink();
-                
+
                 // Only show labels for integer values to avoid duplication
                 if (val != index.toDouble()) return const SizedBox.shrink();
 
@@ -2234,7 +2247,11 @@ Widget _buildWeeklyLineChart(Map<int, int>? data) {
   );
 }
 
-Widget _buildFavoriteRadarChart(List? genres, {Color color = Colors.amber, String label = 'at least 3 items'}) {
+Widget _buildFavoriteRadarChart(
+  List? genres, {
+  Color color = Colors.amber,
+  String label = 'at least 3 items',
+}) {
   if (genres == null || genres.length < 3)
     return SizedBox(
       height: 100,
